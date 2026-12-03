@@ -961,13 +961,24 @@ After decryption, each item and each server row is validated against a **Zod sch
 
 ### 6.2 Local storage and caching
 
-Locally, the vault iframe keeps the decrypted `VaultState` in memory, and a durable cache in IndexedDB: the encrypted items, their revision, the manifest signature, and **the VRK wrapped by a non-extractable WebCrypto device key**.
+Locally, the vault iframe keeps a durable cache in IndexedDB: the encrypted items, their revision, the manifest signature, and **the VRK wrapped by a non-extractable WebCrypto device key**.
 
 The cache holds the VRK, never the recovery phrase, which is never stored anywhere. Caching the wrapped VRK skips the slow Argon2id derivation, avoids asking for the phrase in routine use (even after every tab was closed), and keeps the wrapping key out of reach of scripts.
 
-The decrypted `VaultState` lives only while a page embeds the vault iframe. There is no inactivity lock: unlocking again would only unwrap the cached VRK with the same device key, without any user action, so it would protect nothing. An unlocked session is covered by the assumptions instead ([1.4](#s1-4)).
+The decrypted `VaultState` is opened from that cache for each operation and not kept between operations. There is no inactivity lock: unlocking again would only unwrap the cached VRK with the same device key, without any user action, so it would protect nothing. An unlocked session is covered by the assumptions instead ([1.4](#s1-4)).
 
 **De-enroll after inactivity.** A browser that has not used a user's vault for `VAULT_DEVICE_INACTIVITY_DAYS` (365 by default, `0` to disable, otherwise at least 30) deletes its copy: the device key, the wrapped VRK and the sealed items. It must then be enrolled again through device approval or the recovery phrase, and the onboarding tells the user why. Any vault operation for the user counts as a use (decrypting from the in-memory key cache included), and so does any write of the vault to disk (enrollment, restore, pairing, sync). A use is recorded at most once a day in a store of its own (`deviceActivity`), so recording it never rewrites the vault cache, and a vault found with no recorded use (enrolled before this check existed) starts its clock then. The delay is checked in the same transaction, before each operation, on every read of the cached vault, and for every user of the browser when the vault loads, so a shared computer also forgets the users who stopped coming. Forgetting has the same aftermath as leaving encryption: the decrypted-key cache is emptied and the other tabs are told the keys are gone. It protects a device that is lost and found after that delay, and opened through the browser, not one an attacker uses before it. The check runs in the browser and only when the vault code runs: nothing happens while no product page loads the vault, a copy of the browser profile taken before then still opens the vault (see the threat table above), and deleting an IndexedDB row does not erase it from the disk at once. Only the server could enforce the delay against those, by refusing a device it has not seen for that long, which would need a server-side share of the device unlock and is not built. The delay is a year rather than a few months so that a long leave costs one phrase entry at most, never more: the threat it addresses changes little between the two.
+
+**In memory.** What the vault does to limit what its memory holds, and for how long:
+
+- its own origin and a sandboxed iframe, with CORP so that no other site can load its resources; the browser puts it in a process apart from the product's page only when they are different sites (Site Isolation works per registrable domain), so a vault under the same domain as the products may share their process, and Spectre-class reads with it;
+- private keys never leave the vault: products get ciphertext, wrapped keys and plaintext they asked to decrypt, nothing else;
+- the VRK is stored only wrapped by the non-extractable device key; the vault's own items (its keys, contacts and pins, a few kilobytes) are decrypted only for an operation that needs a private key, and dropped after it, a document key found in the cache needing none of them;
+- decrypted document keys are cached for speed, at most 50 (least recently used evicted), cleared when the keyring changes and when another user takes over the iframe;
+- the byte forms of short-lived recovery secrets (the emergency phrase's entropy, council shares and their encodings) are overwritten with zeros after use; a phrase a trusted contact hands over stays in memory as text until the forced phrase change, or until the page is reloaded;
+- an onboarding not yet confirmed stays in memory only, and a browser unused for a year forgets the vault (above).
+
+JavaScript and WebAssembly guarantee no erasure: the garbage collector frees memory when it chooses and may have copied it, and private keys are held in the decrypted vault as base64 strings, which cannot be overwritten. A read of the process memory (crash dump, swap, a browser flaw) can therefore find keys for longer than the operation that used them. This is accepted: such a read needs a compromise of the browser or the device, where the open vault is already exposed.
 
 <a id="s6-3"></a>
 
