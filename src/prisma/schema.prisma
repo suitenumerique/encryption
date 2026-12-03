@@ -320,8 +320,8 @@ model VaultCredential {
   wrappedVrk    String              @map("wrapped_vrk") /// base64; opaque, never compared server-side
   authPublicKey Bytes               @map("auth_public_key") /// Ed25519 verifier the unlock/reactivate proof is checked against
   authPubSig    Bytes               @map("auth_pub_sig") /// the identity's signature over authPublicKey (verified at credential write)
-  kdfOps        Int                 @map("kdf_ops") /// Argon2id opsLimit (time cost) used to derive the KEK from the recovery phrase; stored so the same params reproduce the KEK
-  kdfMem        Int                 @map("kdf_mem") /// Argon2id memLimit (memory cost) for the same KEK derivation
+  kdfOps        Int                 @map("kdf_ops") /// Argon2id opsLimit (time cost) used to derive the master key from the recovery phrase; stored so the same params reproduce it
+  kdfMem        Int                 @map("kdf_mem") /// Argon2id memLimit (memory cost) for the same master key derivation
   lang          String              @map("lang") /// BIP-39 wordlist language for the recovery phrase (e.g. "english", "french"); non-secret, only picks the wordlist
   createdAt     DateTime            @default(now()) @map("created_at")
   updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at")

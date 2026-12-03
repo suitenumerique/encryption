@@ -35,7 +35,8 @@ export const DOMAIN_COUNCIL_RESHARE_COMMITMENTS = 'lasuite-encryption/council-re
 export const DOMAIN_VAULT_AUTH_CHALLENGE = 'lasuite-encryption/vault-auth-challenge/v1';
 
 // Derivations from the recovery phrase: the Argon2id salt, then the two subkeys
-// of the KEK, so the KEK itself never keys two primitives.
+// of the master key (the KEK and the auth seed), so the master key itself never
+// keys two primitives. The KEK's label keeps its original `vrk-wrap-key` name.
 export const DOMAIN_VAULT_KDF_SALT = 'lasuite-encryption/vault-kdf-salt/v1';
 export const DOMAIN_VAULT_AUTH_SEED = 'lasuite-encryption/vault-auth-seed/v1';
 export const DOMAIN_VRK_WRAP_KEY = 'lasuite-encryption/vrk-wrap-key/v1';

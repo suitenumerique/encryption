@@ -9,7 +9,7 @@ import { encodeIdentityContinuityPayload, encodePopChallengeMessage } from '@enc
 import { REQUEST_SIG_HEADER, signRequestProof } from '@encryption/src/crypto/request-proof';
 import { generateSignatureKeyPair, signDetached } from '@encryption/src/crypto/signature';
 import { type SealedItem, buildManifest, hashCiphertext, signManifest } from '@encryption/src/crypto/vault-manifest';
-import { deriveKek, deriveVaultAuthKeyPair, signAuthPublicKeyBinding, signVaultChallenge } from '@encryption/src/crypto/vault-unlock';
+import { deriveMasterKey, deriveVaultAuthKeyPair, signAuthPublicKeyBinding, signVaultChallenge } from '@encryption/src/crypto/vault-unlock';
 import { testPrisma, useTestDatabase } from '@encryption/src/prisma/testing';
 import { vaultRoute } from '@encryption/src/server/routes/vault';
 import { notifyVaultChanged } from '@encryption/src/server/vault-notify';
@@ -300,8 +300,8 @@ async function sigHeaders(
 
 describe('POST /api/vault/fetch (proof of possession gate)', () => {
   async function authKeys() {
-    const kek = await deriveKek(PHRASE, USER_ID, FAST);
-    return deriveVaultAuthKeyPair(kek);
+    const masterKey = await deriveMasterKey(PHRASE, USER_ID, FAST);
+    return deriveVaultAuthKeyPair(masterKey);
   }
 
   it('releases the wrappedVrk only for a valid proof', async () => {
@@ -322,7 +322,7 @@ describe('POST /api/vault/fetch (proof of possession gate)', () => {
 
   it('self-selects a dormant vault by its phrase among several keyrings', async () => {
     const active = await authKeys();
-    const dormant = await deriveVaultAuthKeyPair(await deriveKek('the old superseded vault phrase words here now yes', USER_ID, FAST));
+    const dormant = await deriveVaultAuthKeyPair(await deriveMasterKey('the old superseded vault phrase words here now yes', USER_ID, FAST));
     const identity = await seedRequestIdentity();
 
     // The active vault holds its own content, but the proof is signed with the
@@ -361,7 +361,7 @@ describe('POST /api/vault/fetch (proof of possession gate)', () => {
 
   it('rejects a proof signed by the wrong phrase and never releases the vault', async () => {
     const auth = await authKeys();
-    const wrong = await deriveVaultAuthKeyPair(await deriveKek('a different phrase for the wrong key here now', USER_ID, FAST));
+    const wrong = await deriveVaultAuthKeyPair(await deriveMasterKey('a different phrase for the wrong key here now', USER_ID, FAST));
     const identity = await seedRequestIdentity();
 
     await seedVault({
@@ -387,7 +387,7 @@ describe('POST /api/vault/fetch (proof of possession gate)', () => {
 
   it('unlocks an emergency credential only once the recovery is granted', async () => {
     const owner = await authKeys();
-    const contact = await deriveVaultAuthKeyPair(await deriveKek('the emergency phrase held by the trusted contact now', USER_ID, FAST));
+    const contact = await deriveVaultAuthKeyPair(await deriveMasterKey('the emergency phrase held by the trusted contact now', USER_ID, FAST));
     const identity = await seedRequestIdentity();
     const vault = await seedVault({ identityId: identity.id, authPublicKey: owner.publicKey, wrappedVrk: 'OWNER', revision: 3 });
     const { access } = await seedEmergencyAccess({
@@ -428,7 +428,7 @@ describe('POST /api/vault/fetch (proof of possession gate)', () => {
 
 describe('POST /api/vault/reactivate (bring a dormant vault back)', () => {
   async function keyFor(phrase: string) {
-    return deriveVaultAuthKeyPair(await deriveKek(phrase, USER_ID, FAST));
+    return deriveVaultAuthKeyPair(await deriveMasterKey(phrase, USER_ID, FAST));
   }
 
   it('reactivates a dormant vault: flips the directory and the keyrings', async () => {

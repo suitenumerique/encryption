@@ -7,7 +7,7 @@ import { generateSignatureKeyPair, signDetached } from '@encryption/src/crypto/s
 import {
   DEFAULT_KDF_PARAMS,
   type KdfParams,
-  deriveKek,
+  deriveMasterKey,
   deriveVaultAuthKeyPair,
   generateRecoveryPhrase,
   generateVrk,
@@ -35,27 +35,27 @@ beforeAll(async () => {
   await sodium.ready;
 });
 
-describe('KEK derivation', () => {
+describe('master key derivation', () => {
   it('is deterministic for the same phrase and user', async () => {
-    const a = await deriveKek(PHRASE, 'user-1', FAST);
-    const b = await deriveKek(PHRASE, 'user-1', FAST);
+    const a = await deriveMasterKey(PHRASE, 'user-1', FAST);
+    const b = await deriveMasterKey(PHRASE, 'user-1', FAST);
 
     expect(a).toEqual(b);
     expect(a.length).toBe(32);
   });
 
   it('differs across users (salt = userId) and across phrases', async () => {
-    const base = await deriveKek(PHRASE, 'user-1', FAST);
+    const base = await deriveMasterKey(PHRASE, 'user-1', FAST);
 
-    expect(await deriveKek(PHRASE, 'user-2', FAST)).not.toEqual(base);
-    expect(await deriveKek('other phrase entirely here', 'user-1', FAST)).not.toEqual(base);
+    expect(await deriveMasterKey(PHRASE, 'user-2', FAST)).not.toEqual(base);
+    expect(await deriveMasterKey('other phrase entirely here', 'user-1', FAST)).not.toEqual(base);
   });
 
   it('tolerates hand-typed whitespace and case (normalization)', async () => {
-    const base = await deriveKek(PHRASE, 'user-1', FAST);
+    const base = await deriveMasterKey(PHRASE, 'user-1', FAST);
     const messy = `  ${PHRASE.toUpperCase().replace(/ /g, '   ')}\n`;
 
-    expect(await deriveKek(messy, 'user-1', FAST)).toEqual(base);
+    expect(await deriveMasterKey(messy, 'user-1', FAST)).toEqual(base);
   });
 });
 
@@ -92,34 +92,34 @@ describe('KDF bounds', () => {
 
 describe('VRK wrap / unwrap', () => {
   it('round-trips under the right KEK', async () => {
-    const kek = await deriveKek(PHRASE, 'user-1', FAST);
+    const masterKey = await deriveMasterKey(PHRASE, 'user-1', FAST);
     const vrk = await generateVrk();
 
-    const wrapped = await wrapVrk(vrk, kek);
-    expect(await unwrapVrk(wrapped, kek)).toEqual(vrk);
+    const wrapped = await wrapVrk(vrk, masterKey);
+    expect(await unwrapVrk(wrapped, masterKey)).toEqual(vrk);
   });
 
   it('rejects a wrong phrase with WRONG_SECRET_KEY', async () => {
-    const kek = await deriveKek(PHRASE, 'user-1', FAST);
-    const wrong = await deriveKek('a totally different recovery phrase value', 'user-1', FAST);
-    const wrapped = await wrapVrk(await generateVrk(), kek);
+    const masterKey = await deriveMasterKey(PHRASE, 'user-1', FAST);
+    const wrong = await deriveMasterKey('a totally different recovery phrase value', 'user-1', FAST);
+    const wrapped = await wrapVrk(await generateVrk(), masterKey);
 
     await expect(unwrapVrk(wrapped, wrong)).rejects.toMatchObject({ code: VaultErrorCode.WRONG_SECRET_KEY });
   });
 
-  it('never seals under the KEK itself, only under its wrapping subkey', async () => {
-    const kek = await deriveKek(PHRASE, 'user-1', FAST);
-    const directlyUnderKek = await encryptContent(await generateVrk(), kek, DOMAIN_VRK_WRAP);
+  it('never seals under the master key itself, only under its KEK subkey', async () => {
+    const masterKey = await deriveMasterKey(PHRASE, 'user-1', FAST);
+    const directlyUnderMasterKey = await encryptContent(await generateVrk(), masterKey, DOMAIN_VRK_WRAP);
 
-    await expect(unwrapVrk(directlyUnderKek, kek)).rejects.toMatchObject({ code: VaultErrorCode.WRONG_SECRET_KEY });
+    await expect(unwrapVrk(directlyUnderMasterKey, masterKey)).rejects.toMatchObject({ code: VaultErrorCode.WRONG_SECRET_KEY });
   });
 });
 
 // Known answers: a recovery phrase must keep unlocking the same vault, so the
-// salt label, the KEK subkeys and the wrap's associated data must never drift.
+// salt label, the master key subkeys and the wrap's associated data must never drift.
 describe('vault unlock (known answers)', () => {
-  it('derives the known KEK for a phrase and user', async () => {
-    expect(hex(await deriveKek(PHRASE, 'user-1', FAST))).toBe('6625b3d6be5d66cc7fbef3dd1b562f6ba9be56c1388e4524df12f4103cd8bde9');
+  it('derives the known master key for a phrase and user', async () => {
+    expect(hex(await deriveMasterKey(PHRASE, 'user-1', FAST))).toBe('6625b3d6be5d66cc7fbef3dd1b562f6ba9be56c1388e4524df12f4103cd8bde9');
   });
 
   it('opens the known wrapped VRK', async () => {
@@ -161,8 +161,8 @@ describe('vault unlock (known answers)', () => {
 
 describe('passphrase proof of possession', () => {
   it('verifies a challenge signed with the derived auth key', async () => {
-    const kek = await deriveKek(PHRASE, 'user-1', FAST);
-    const auth = await deriveVaultAuthKeyPair(kek);
+    const masterKey = await deriveMasterKey(PHRASE, 'user-1', FAST);
+    const auth = await deriveVaultAuthKeyPair(masterKey);
     const nonce = sodium.randombytes_buf(32);
 
     const sig = await signVaultChallenge(nonce, 'user-1', auth.secretKey);
@@ -171,8 +171,8 @@ describe('passphrase proof of possession', () => {
   });
 
   it('rejects a proof from the wrong phrase, nonce, or user', async () => {
-    const auth = await deriveVaultAuthKeyPair(await deriveKek(PHRASE, 'user-1', FAST));
-    const wrongAuth = await deriveVaultAuthKeyPair(await deriveKek('another phrase for the wrong key here', 'user-1', FAST));
+    const auth = await deriveVaultAuthKeyPair(await deriveMasterKey(PHRASE, 'user-1', FAST));
+    const wrongAuth = await deriveVaultAuthKeyPair(await deriveMasterKey('another phrase for the wrong key here', 'user-1', FAST));
     const nonce = sodium.randombytes_buf(32);
     const sig = await signVaultChallenge(nonce, 'user-1', auth.secretKey);
 
@@ -181,10 +181,10 @@ describe('passphrase proof of possession', () => {
     expect(await verifyVaultChallenge(nonce, 'user-2', sig, auth.publicKey)).toBe(false);
   });
 
-  it('the auth key is a stable function of the KEK', async () => {
-    const kek = await deriveKek(PHRASE, 'user-1', FAST);
+  it('the auth key is a stable function of the master key', async () => {
+    const masterKey = await deriveMasterKey(PHRASE, 'user-1', FAST);
 
-    expect((await deriveVaultAuthKeyPair(kek)).publicKey).toEqual((await deriveVaultAuthKeyPair(kek)).publicKey);
+    expect((await deriveVaultAuthKeyPair(masterKey)).publicKey).toEqual((await deriveVaultAuthKeyPair(masterKey)).publicKey);
   });
 });
 
@@ -192,7 +192,7 @@ describe('auth public key binding', () => {
   it('verifies a binding signed by the identity, and rejects a wrong signer', async () => {
     const identity = await generateSignatureKeyPair();
     const rogue = await generateSignatureKeyPair();
-    const authPublicKey = (await deriveVaultAuthKeyPair(await deriveKek(PHRASE, 'user-1', FAST))).publicKey;
+    const authPublicKey = (await deriveVaultAuthKeyPair(await deriveMasterKey(PHRASE, 'user-1', FAST))).publicKey;
 
     const sig = await signAuthPublicKeyBinding(authPublicKey, identity.secretKey);
 
@@ -204,7 +204,7 @@ describe('auth public key binding', () => {
 
   it('is domain-separated: a raw signature over the key does not verify as a binding', async () => {
     const identity = await generateSignatureKeyPair();
-    const authPublicKey = (await deriveVaultAuthKeyPair(await deriveKek(PHRASE, 'user-1', FAST))).publicKey;
+    const authPublicKey = (await deriveVaultAuthKeyPair(await deriveMasterKey(PHRASE, 'user-1', FAST))).publicKey;
 
     // A signature over the bare public key bytes (the pre-domain-separation format,
     // and the shape any other identity-key signature could coincide with) must not
@@ -221,11 +221,11 @@ describe('generated recovery phrase', () => {
     expect(phrase.split(/\s+/)).toHaveLength(24);
     expect(detectMnemonicLanguage(phrase)).toBe('english');
 
-    const kek = await deriveKek(phrase, 'user-1', FAST);
+    const masterKey = await deriveMasterKey(phrase, 'user-1', FAST);
     const vrk = await generateVrk();
-    const wrapped = await wrapVrk(vrk, kek);
+    const wrapped = await wrapVrk(vrk, masterKey);
 
-    expect(await unwrapVrk(wrapped, kek)).toEqual(vrk);
+    expect(await unwrapVrk(wrapped, masterKey)).toEqual(vrk);
   });
 
   it('is different every time', async () => {

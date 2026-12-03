@@ -1,7 +1,7 @@
 /**
  * Builds what the atomic `POST /api/vault` bootstrap and the change-recovery-phrase
  * flow need from the local vault: a high-entropy recovery phrase, the VRK wrapped
- * under the phrase-derived KEK, and the phrase-derived auth public key with an
+ * under a subkey of the phrase-derived master key, and the phrase-derived auth public key with an
  * identity binding. Onboarding additionally carries the sealed items + a signed
  * manifest at the server's first revision.
  *
@@ -16,7 +16,7 @@ import { buildSignedManifest } from '@encryption/src/crypto/vault-seal';
 import { activeIdentity } from '@encryption/src/crypto/vault-state';
 import {
   DEFAULT_KDF_PARAMS,
-  deriveKek,
+  deriveMasterKey,
   deriveVaultAuthKeyPair,
   generateRecoveryPhrase,
   signAuthPublicKeyBinding,
@@ -59,9 +59,9 @@ export async function loadWithIdentity(userId: string): Promise<{ loaded: Loaded
   return { loaded, identitySecret: base64ToUint8(identity.signatureSecretKey) };
 }
 
-// A recovery phrase -> KEK -> wraps the VRK (VRK indirection: the phrase never
+// A recovery phrase -> master key -> KEK -> wraps the VRK (VRK indirection: the phrase never
 // touches the items, so a passphrase change is a cheap re-wrap). The auth key
-// pair is derived from the same KEK and is what the server's PoP gate checks;
+// pair is derived from the same master key and is what the server's PoP gate checks;
 // the identity binds its public key so a tampered keyring is detectable. An
 // existing `reusePhrase` reproduces the same keyring (used when a commit retries
 // after a version conflict, so the phrase the user already saved stays valid).
@@ -73,9 +73,9 @@ export async function deriveKeyring(
   reusePhrase?: string
 ): Promise<KeyringBundle> {
   const recoveryPhrase = reusePhrase ?? (await generateRecoveryPhrase(lang));
-  const kek = await deriveKek(recoveryPhrase, userId);
-  const wrappedVrk = await wrapVrk(vrk, kek);
-  const authKeyPair = await deriveVaultAuthKeyPair(kek);
+  const masterKey = await deriveMasterKey(recoveryPhrase, userId);
+  const wrappedVrk = await wrapVrk(vrk, masterKey);
+  const authKeyPair = await deriveVaultAuthKeyPair(masterKey);
   const authPubSig = await signAuthPublicKeyBinding(authKeyPair.publicKey, identitySecret);
 
   return {

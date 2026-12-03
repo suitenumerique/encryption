@@ -1,9 +1,9 @@
 /**
  * Turning the recovery phrase into the keys that unlock the vault.
  *
- *   KEK  = Argon2id(recovery phrase, salt = BLAKE2b(salt label | userId))
- *   VRK  = random 32 bytes, wrapped by a subkey of the KEK -> wrappedVRK stored on the server
- *   auth = Ed25519 key pair seeded by another subkey of the KEK
+ *   MK   = Argon2id(recovery phrase, salt = BLAKE2b(salt label | userId)), the master key
+ *   KEK  = subkey of the MK; wraps the VRK -> wrappedVRK stored on the server
+ *   auth = Ed25519 key pair seeded by another subkey of the MK
  *
  * The VRK actually encrypts the vault items; the KEK only wraps it, so changing
  * the recovery phrase re-wraps one key instead of re-encrypting the vault. The
@@ -12,10 +12,10 @@
  * verifier and is never handed to a client.
  *
  * The salt is `userId`. It is not secret: only the client runs the KDF, so a
- * tampered salt just yields a wrong KEK and a detectable unwrap failure, not a
- * disclosure. libsodium has no HKDF, so each subkey is a BLAKE2b keyed by the KEK
- * over its own label: the KEK itself never keys a primitive, so the wrapping key
- * and the auth seed stay independent.
+ * tampered salt just yields a wrong MK and a detectable unwrap failure, not a
+ * disclosure. libsodium has no HKDF, so each subkey is a BLAKE2b keyed by the MK
+ * over its own label: the MK itself never keys a primitive, so the KEK and the
+ * auth seed stay independent.
  */
 import sodium from 'libsodium-wrappers-sumo';
 
@@ -91,15 +91,15 @@ function deriveKdfSalt(userId: string): Uint8Array {
   return sodium.crypto_generichash(sodium.crypto_pwhash_SALTBYTES, sodium.from_string(`${DOMAIN_VAULT_KDF_SALT}|${userId}`), null);
 }
 
-function deriveVrkWrapKey(kek: Uint8Array): Uint8Array {
-  return deriveSubkey(kek, DOMAIN_VRK_WRAP_KEY, sodium.crypto_aead_xchacha20poly1305_ietf_KEYBYTES);
+function deriveKek(masterKey: Uint8Array): Uint8Array {
+  return deriveSubkey(masterKey, DOMAIN_VRK_WRAP_KEY, sodium.crypto_aead_xchacha20poly1305_ietf_KEYBYTES);
 }
 
 /**
  * Canonicalize a recovery phrase before it feeds the KDF, so it derives the same
- * KEK whether it was typed with stray/leading/trailing spaces or a different
+ * master key whether it was typed with stray/leading/trailing spaces or a different
  * case. Idempotent on a freshly generated phrase (already lowercase, single-
- * spaced), so it never changes the KEK for a vault created by this code — it only
+ * spaced), so it never changes the master key for a vault created by this code — it only
  * makes hand-typed restore input tolerant. BIP-39 words are compared NFKD, which
  * also keeps accented French words consistent between generate and restore.
  */
@@ -107,7 +107,7 @@ export function normalizeRecoveryPhrase(phrase: string): string {
   return phrase.normalize('NFKD').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export async function deriveKek(recoveryPhrase: string, userId: string, params: KdfParams = DEFAULT_KDF_PARAMS): Promise<Uint8Array> {
+export async function deriveMasterKey(recoveryPhrase: string, userId: string, params: KdfParams = DEFAULT_KDF_PARAMS): Promise<Uint8Array> {
   await ensureSodium();
 
   return sodium.crypto_pwhash(
@@ -137,23 +137,23 @@ export async function generateRecoveryPhrase(language: MnemonicLanguage = 'engli
   return keyToMnemonic(sodium.randombytes_buf(32), language);
 }
 
-export async function wrapVrk(vrk: Uint8Array, kek: Uint8Array): Promise<Uint8Array> {
+export async function wrapVrk(vrk: Uint8Array, masterKey: Uint8Array): Promise<Uint8Array> {
   await ensureSodium();
 
-  return encryptContent(vrk, deriveVrkWrapKey(kek), DOMAIN_VRK_WRAP);
+  return encryptContent(vrk, deriveKek(masterKey), DOMAIN_VRK_WRAP);
 }
 
 /** Throws VaultErrorCode.WRONG_SECRET_KEY when the phrase (hence the KEK) is wrong. */
-export async function unwrapVrk(wrapped: Uint8Array, kek: Uint8Array): Promise<Uint8Array> {
+export async function unwrapVrk(wrapped: Uint8Array, masterKey: Uint8Array): Promise<Uint8Array> {
   await ensureSodium();
 
-  return decryptContent(wrapped, deriveVrkWrapKey(kek), DOMAIN_VRK_WRAP);
+  return decryptContent(wrapped, deriveKek(masterKey), DOMAIN_VRK_WRAP);
 }
 
-export async function deriveVaultAuthKeyPair(kek: Uint8Array): Promise<SignatureKeyPair> {
+export async function deriveVaultAuthKeyPair(masterKey: Uint8Array): Promise<SignatureKeyPair> {
   await ensureSodium();
 
-  const seed = deriveSubkey(kek, DOMAIN_VAULT_AUTH_SEED, sodium.crypto_sign_SEEDBYTES);
+  const seed = deriveSubkey(masterKey, DOMAIN_VAULT_AUTH_SEED, sodium.crypto_sign_SEEDBYTES);
   const kp = sodium.crypto_sign_seed_keypair(seed);
 
   return { publicKey: kp.publicKey, secretKey: kp.privateKey };

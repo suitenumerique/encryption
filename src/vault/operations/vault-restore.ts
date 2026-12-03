@@ -2,9 +2,9 @@
  * Cold-unlock restore: rebuild this device's vault from the server copy using
  * only the recovery phrase. This is the primary restore path — the server vault
  * IS the backup. No local key material is needed to start; the phrase derives
- * the KEK that (a) proves possession to the PoP gate and (b) unwraps the VRK.
+ * the master key that (a) proves possession to the PoP gate and (b) unwraps the VRK.
  *
- * Flow: derive the KEK + auth key from the phrase, trying each of the account's
+ * Flow: derive the master key + auth key from the phrase, trying each of the account's
  * KDF variants (params are per-vault, not a single constant; see unlockVault),
  * and pass the server's PoP challenge, which self-selects whichever vault the
  * phrase unlocks (active or a dormant older one). Then receive the wrapped VRK +
@@ -18,7 +18,7 @@ import { base64ToUint8, exportPublicKeyAsBase64, uint8ToBase64 } from '@encrypti
 import type { SealedItem } from '@encryption/src/crypto/vault-manifest';
 import { openState, verifyPulledVault } from '@encryption/src/crypto/vault-seal';
 import { activeIdentity } from '@encryption/src/crypto/vault-state';
-import { deriveKek, deriveVaultAuthKeyPair, kdfVariantsToTry, signVaultChallenge, unwrapVrk } from '@encryption/src/crypto/vault-unlock';
+import { deriveMasterKey, deriveVaultAuthKeyPair, kdfVariantsToTry, signVaultChallenge, unwrapVrk } from '@encryption/src/crypto/vault-unlock';
 import { BROADCAST_KEYS_CHANGED } from '@encryption/src/shared/constants';
 import { VaultError, VaultErrorCode } from '@encryption/src/shared/vault-error';
 import { getVaultBroadcastChannel } from '@encryption/src/vault/broadcast';
@@ -47,7 +47,7 @@ interface VaultFetchWire extends VaultContentWire {
 }
 
 // Prove possession of the recovery phrase to `endpoint` (/fetch or /reactivate)
-// and return the KEK (to unwrap the VRK) plus the endpoint's response body.
+// and return the master key (to unwrap the VRK) plus the endpoint's response body.
 //
 // KDF params are PER-VAULT, not a single constant: a vault created before the
 // standard was raised keeps its original params and must be derived with THOSE,
@@ -55,7 +55,7 @@ interface VaultFetchWire extends VaultContentWire {
 // derives, it asks the server for the account's distinct KDF variants and TRIES
 // each (cheapest first, usually just one). One challenge is reused across attempts
 // (a non-matching proof returns 401 and does NOT consume it; only a match does).
-// The phrase's LANGUAGE is irrelevant: deriveKek hashes the normalized phrase
+// The phrase's LANGUAGE is irrelevant: deriveMasterKey hashes the normalized phrase
 // STRING, so the user types their words (any wordlist) and the server self-selects
 // the keyring built from that same string. A wrong phrase matches no variant.
 async function unlockVault(
@@ -64,7 +64,7 @@ async function unlockVault(
   idToken: string,
   endpoint: string,
   extra: Record<string, unknown> = {}
-): Promise<{ kek: Uint8Array; body: unknown }> {
+): Promise<{ masterKey: Uint8Array; body: unknown }> {
   const auth = { Authorization: `Bearer ${idToken}` };
 
   const metaRes = await fetch(`${API_BASE}/api/vault/meta`, { headers: auth });
@@ -82,8 +82,8 @@ async function unlockVault(
   if (toTry.length === 0) throw new VaultError(VaultErrorCode.UNKNOWN, 'No usable KDF parameters for this vault.');
 
   for (const params of toTry) {
-    const kek = await deriveKek(recoveryPhrase, userId, params);
-    const authKeyPair = await deriveVaultAuthKeyPair(kek);
+    const masterKey = await deriveMasterKey(recoveryPhrase, userId, params);
+    const authKeyPair = await deriveVaultAuthKeyPair(masterKey);
     const proof = uint8ToBase64(await signVaultChallenge(nonce, userId, authKeyPair.secretKey));
 
     const res = await fetch(`${API_BASE}${endpoint}`, {
@@ -92,7 +92,7 @@ async function unlockVault(
       body: JSON.stringify({ ...extra, challenge_id: chal.challenge_id, proof }),
     });
 
-    if (res.ok) return { kek, body: await res.json() };
+    if (res.ok) return { masterKey, body: await res.json() };
     // 401 = this variant's proof matched no keyring; try the next. Anything else
     // is a real transport/server error.
     if (res.status !== 401) throw new VaultError(VaultErrorCode.UNKNOWN, `Vault unlock failed: ${res.status}`);
@@ -105,7 +105,7 @@ async function unlockVault(
 // Unwrap the VRK, open + verify the sealed vault, and cache it locally under a
 // fresh non-extractable device key. This is the ONLY place a recovered vault is
 // persisted to this device, so it runs only for the vault that is (or has just
-// become) the current one. Returns the vault's public keys. Throws on a bad KEK
+// become) the current one. Returns the vault's public keys. Throws on a bad master key
 // or a failed integrity check, before anything is written.
 /**
  * `staged`: opened through a phrase someone else handed over (a trusted contact's,
@@ -115,13 +115,13 @@ async function unlockVault(
  */
 async function openAndCacheVault(
   userId: string,
-  kek: Uint8Array,
+  masterKey: Uint8Array,
   vault: VaultContentWire,
   staged = false
 ): Promise<{ publicKey: string; signaturePublicKey: string }> {
   let vrk: Uint8Array;
   try {
-    vrk = await unwrapVrk(base64ToUint8(vault.wrapped_vrk), kek);
+    vrk = await unwrapVrk(base64ToUint8(vault.wrapped_vrk), masterKey);
   } catch {
     throw new VaultError(VaultErrorCode.WRONG_SECRET_KEY, 'Wrong recovery phrase.');
   }
@@ -182,7 +182,7 @@ export async function handleRestoreFromPhrase(
   /** The server closed a council request for this vault: the user got back in without it. */
   councilRequestClosed: boolean;
 }> {
-  const { kek, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/fetch');
+  const { masterKey, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/fetch');
   const vault = body as VaultFetchWire;
 
   // A DORMANT vault is NOT persisted here. Bringing it back demotes the current
@@ -201,7 +201,7 @@ export async function handleRestoreFromPhrase(
     };
   }
 
-  const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, kek, vault, vault.credential_type !== 'primary');
+  const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, masterKey, vault, vault.credential_type !== 'primary');
 
   return {
     publicKey,
@@ -221,11 +221,11 @@ export async function handleRestoreFromPhrase(
  * point at which anything is written to this device, so a cancelled confirmation
  * leaves no trace. Returns the new public keys plus which vault was demoted.
  *
- * This re-runs the full unlock (re-derives the KEK from the phrase) rather than
+ * This re-runs the full unlock (re-derives the master key from the phrase) rather than
  * reusing what the preceding /fetch already derived. That is deliberate: the
  * derivation happens in the vault iframe, but the confirmation modal lives in the
  * interface (a separate context, reached over postMessage), so reusing it would
- * mean the vault holds the passphrase-derived KEK/authKey in memory across an
+ * mean the vault holds the passphrase-derived master key/authKey in memory across an
  * open-ended user interaction. Re-deriving keeps the vault stateless between the
  * two ops; the second Argon2 is a one-off cost on a rare, user-confirmed action.
  */
@@ -264,9 +264,9 @@ export async function handleReactivateVault(
   councilRequestClosed: boolean;
 }> {
   if (payload.handedOver) {
-    const { kek, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/fetch');
+    const { masterKey, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/fetch');
     const vault = body as VaultFetchWire;
-    const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, kek, vault, true);
+    const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, masterKey, vault, true);
     rememberHandedOverPhrase(userId, payload.recoveryPhrase);
 
     return {
@@ -280,7 +280,7 @@ export async function handleReactivateVault(
     };
   }
 
-  const { kek, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/reactivate');
+  const { masterKey, body } = await unlockVault(userId, payload.recoveryPhrase, payload.idToken, '/api/vault/reactivate');
   const data = body as VaultContentWire & {
     reactivated: boolean;
     disabled_vault_id: string | null;
@@ -288,7 +288,7 @@ export async function handleReactivateVault(
     council_request_closed?: boolean;
   };
 
-  const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, kek, data, data.credential_type !== 'primary');
+  const { publicKey, signaturePublicKey } = await openAndCacheVault(userId, masterKey, data, data.credential_type !== 'primary');
 
   return {
     reactivated: data.reactivated,

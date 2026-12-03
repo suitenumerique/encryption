@@ -5,7 +5,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { base64ToUint8, uint8ToBase64 } from '@encryption/src/crypto/encryption-backup';
 import { verifyManifest } from '@encryption/src/crypto/vault-manifest';
 import { activeIdentity, identityPublicKeyWire } from '@encryption/src/crypto/vault-state';
-import { DEFAULT_KDF_PARAMS, deriveKek, deriveVaultAuthKeyPair, unwrapVrk, verifyAuthPublicKeyBinding } from '@encryption/src/crypto/vault-unlock';
+import {
+  DEFAULT_KDF_PARAMS,
+  deriveMasterKey,
+  deriveVaultAuthKeyPair,
+  unwrapVrk,
+  verifyAuthPublicKeyBinding,
+} from '@encryption/src/crypto/vault-unlock';
 import { BROADCAST_CHANNEL_NAME, BROADCAST_KEYS_CHANGED } from '@encryption/src/shared/constants';
 import { closeVaultBroadcastChannel } from '@encryption/src/vault/broadcast';
 import { handleCommitStagedVault, handleUncommitStagedVault } from '@encryption/src/vault/operations/commit-staged';
@@ -50,13 +56,13 @@ describe('onboarding bundle builder', () => {
     expect(bundle.keyring.kdf_ops).toBe(DEFAULT_KDF_PARAMS.opsLimit);
     expect(bundle.keyring.kdf_mem).toBe(DEFAULT_KDF_PARAMS.memLimit);
 
-    // The wrapped VRK unwraps, with the phrase-derived KEK, back to the live VRK.
-    const kek = await deriveKek(bundle.recoveryPhrase, userId);
-    const unwrapped = await unwrapVrk(base64ToUint8(bundle.keyring.wrapped_vrk), kek);
+    // The wrapped VRK unwraps, with the phrase-derived master key, back to the live VRK.
+    const masterKey = await deriveMasterKey(bundle.recoveryPhrase, userId);
+    const unwrapped = await unwrapVrk(base64ToUint8(bundle.keyring.wrapped_vrk), masterKey);
     expect(Buffer.from(unwrapped)).toEqual(Buffer.from(loaded!.vrk));
 
     // The auth public key is exactly the one the server's PoP gate will verify.
-    const authKeyPair = await deriveVaultAuthKeyPair(kek);
+    const authKeyPair = await deriveVaultAuthKeyPair(masterKey);
     expect(bundle.keyring.auth_public_key).toBe(sodium.to_base64(authKeyPair.publicKey, sodium.base64_variants.ORIGINAL));
 
     // The identity binds that auth public key (anti-tamper on the keyring), via
@@ -92,8 +98,8 @@ describe('change passphrase', () => {
 
     // But it still unwraps to the SAME VRK — the documents are untouched.
     const vrk = (await loadVault(userId))!.vrk;
-    const kek = await deriveKek(after.recoveryPhrase, userId);
-    const unwrapped = await unwrapVrk(base64ToUint8(after.keyring.wrapped_vrk), kek);
+    const masterKey = await deriveMasterKey(after.recoveryPhrase, userId);
+    const unwrapped = await unwrapVrk(base64ToUint8(after.keyring.wrapped_vrk), masterKey);
     expect(Buffer.from(unwrapped)).toEqual(Buffer.from(vrk));
   });
 });
