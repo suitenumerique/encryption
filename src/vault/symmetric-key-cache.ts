@@ -65,10 +65,28 @@ export function clearSymmetricKeyCache(): void {
   cache.clear();
 }
 
+let cacheOwner: string | null = null;
+
+/**
+ * Called before every operation: when another user takes over this vault iframe
+ * (a sign-out then sign-in without reloading the page), the previous user's
+ * document keys are dropped. The per-user cache key already keeps them out of the
+ * new user's reach; this keeps them out of memory too.
+ */
+export function keepSymmetricKeysOnlyFor(userId: string): void {
+  if (cacheOwner === userId) return;
+
+  cache.clear();
+  cacheOwner = userId;
+}
+
 /**
  * Store a decrypted symmetric key in the cache.
  */
 export function setCachedSymmetricKey(userId: string, encryptedKey: Uint8Array, symmetricKey: Uint8Array): void {
+  // An operation still running for the previous user must not refill the cache after the switch.
+  if (cacheOwner !== null && cacheOwner !== userId) return;
+
   const key = cacheKey(userId, encryptedKey);
 
   // Evict LRU entries if cache is full

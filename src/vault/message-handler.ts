@@ -103,6 +103,7 @@ import { handleReactivateVault, handleReactivateWithKeyring, handleRestoreFromPh
 import { syncWithIntegrityRetry } from '@encryption/src/vault/operations/vault-sync-checked';
 import { handleWrapNestedKey } from '@encryption/src/vault/operations/wrap-nested-key';
 import { isInterfaceOrigin, isOriginAllowed } from '@encryption/src/vault/origin-guard';
+import { keepSymmetricKeysOnlyFor } from '@encryption/src/vault/symmetric-key-cache';
 import { resolveBoundaryUser, resolveLocalUserId } from '@encryption/src/vault/user-resolution';
 import { ensureVaultSyncDriver, resumeVaultSyncDriver, vaultSyncDriverOutcome } from '@encryption/src/vault/vault-sync-driver';
 
@@ -343,6 +344,7 @@ export function setupMessageHandler(): void {
       // and the inactivity delay is checked first: a vault left unused too long is
       // forgotten before this operation, or the sync driver, can open it.
       await recordDeviceUse(userId);
+      keepSymmetricKeysOnlyFor(userId);
 
       // Ensure the background sync driver is running for this user (idempotent):
       // the vault keeps itself synced (identity-signed, no interface/ID token) as long
