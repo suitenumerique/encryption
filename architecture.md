@@ -581,6 +581,7 @@ flowchart TB
     KEK["KEK<br/>(from R)"]
     KEKE["KEK_E<br/>(from E)"]
     AUTH["Auth key<br/>Ed25519"]
+    KW["KEM wrap key<br/>single-use, one per wrap"]
   end
   subgraph DEV["Each enrolled browser"]
     DK["Device key<br/>AES-256-GCM, non-extractable"]
@@ -606,7 +607,8 @@ flowchart TB
   VRK -->|"encrypts"| ID
   VRK -->|"encrypts"| ENC
   VRK -->|"encrypts"| TR
-  ENC -->|"wraps, one copy per reader"| DEK
+  ENC -->|"X-Wing encapsulation, one per reader"| KW
+  KW -->|"wraps"| DEK
   DEK -->|"encrypts"| DOC
   ID -->|"signs (binding)"| ENC
   EPH -->|"wraps once, during pairing"| VRK
@@ -617,7 +619,7 @@ flowchart TB
   classDef vault fill:#e7ecff,stroke:#3b5bdb,color:#000;
   classDef prod fill:#f1f1f1,stroke:#777,color:#000;
   class R,E held;
-  class KEK,KEKE,AUTH,EPH mem;
+  class KEK,KEKE,AUTH,KW,EPH mem;
   class DK dev;
   class VRK,ID,ENC,TR,CENC vault;
   class DEK,DOC prod;
