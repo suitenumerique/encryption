@@ -78,7 +78,9 @@ export const securityHeadersPlugin = fp(async (app: FastifyInstance): Promise<vo
 
     // In dev mode, Vite injects inline scripts for HMR — relax CSP to allow them.
     // The routing logic is still exercised so host-based dispatch is tested.
-    const scriptSrc = isDev ? "'self' 'unsafe-inline' 'wasm-unsafe-eval'" : "'self' 'wasm-unsafe-eval'";
+    const scriptSrc = isDev ? "'self' 'unsafe-inline'" : "'self'";
+    // Only the vault compiles WebAssembly (libsodium); the interface does no cryptography.
+    const vaultScriptSrc = `${scriptSrc} 'wasm-unsafe-eval'`;
     // ws: is only needed for the Vite HMR WebSocket in dev; production never
     // connects to a WebSocket, so it must not widen connect-src there.
     const connectSrc = isDev ? "'self' ws:" : "'self'";
@@ -99,7 +101,7 @@ export const securityHeadersPlugin = fp(async (app: FastifyInstance): Promise<vo
       // form-action are set explicitly because neither falls back to default-src.
       reply.raw.setHeader(
         'Content-Security-Policy',
-        `default-src 'none'; script-src ${scriptSrc}; connect-src ${connectSrc}; base-uri 'none'; form-action 'none'; frame-ancestors ${vaultFrameAncestors}; require-trusted-types-for 'script'; trusted-types ${VAULT_TRUSTED_TYPES_POLICY}; ${reporting}`
+        `default-src 'none'; script-src ${vaultScriptSrc}; connect-src ${connectSrc}; base-uri 'none'; form-action 'none'; frame-ancestors ${vaultFrameAncestors}; require-trusted-types-for 'script'; trusted-types ${VAULT_TRUSTED_TYPES_POLICY}; ${reporting}`
       );
 
       // Cross-Origin isolation headers — reduces attack surface from side-channel attacks

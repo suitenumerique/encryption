@@ -108,21 +108,21 @@ describe('securityHeadersPlugin', () => {
       expect(headers['strict-transport-security']).toBe('max-age=63072000; includeSubDomains');
     });
 
-    it('grants the narrow wasm-unsafe-eval on both iframe hosts', async () => {
-      for (const host of [VAULT_HOST, UI_HOST]) {
-        const csp = (await headersFor(host))['content-security-policy'] as string;
-        const scriptSrc = csp
+    it('grants the narrow wasm-unsafe-eval to the vault only', async () => {
+      const scriptSrcOf = async (host: string) =>
+        ((await headersFor(host))['content-security-policy'] as string)
           .split(';')
           .map((directive) => directive.trim())
           .find((directive) => directive.startsWith('script-src'));
 
-        // Asserted whole rather than with toContain: libsodium compiles WebAssembly and
-        // its asm.js backup does not rescue a CSP refusal, so dropping this leaves the
-        // service unable to do any crypto, while `'unsafe-eval'` is a substring of
-        // `'wasm-unsafe-eval'` and only an equality check can prove the wider grant did
-        // not slip in alongside it.
-        expect(scriptSrc).toBe("script-src 'self' 'wasm-unsafe-eval'");
-      }
+      // Asserted whole rather than with toContain: libsodium compiles WebAssembly and
+      // its asm.js backup does not rescue a CSP refusal, so dropping this leaves the
+      // vault unable to do any crypto, while `'unsafe-eval'` is a substring of
+      // `'wasm-unsafe-eval'` and only an equality check can prove the wider grant did
+      // not slip in alongside it.
+      expect(await scriptSrcOf(VAULT_HOST)).toBe("script-src 'self' 'wasm-unsafe-eval'");
+      // The interface runs no WebAssembly.
+      expect(await scriptSrcOf(UI_HOST)).toBe("script-src 'self'");
     });
 
     it('requires trusted types for script on both iframes, each naming a single policy', async () => {
