@@ -181,7 +181,8 @@
       "secret": "encryption-interface-dev-secret",
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "access.token.lifespan": "3600"
+        "access.token.lifespan": "3600",
+        "user.info.response.signature.alg": "RS256"
       },
       "redirectUris": ["http://encryption.localhost:7200/auth/callback"],
       "webOrigins": [],

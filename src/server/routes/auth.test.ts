@@ -327,7 +327,7 @@ describe('auth routes', () => {
       expect(response?.status).toBe(200);
       expect(exchangeCode).toHaveBeenCalledWith('the-code', PKCE_VERIFIER);
       expect(verifyIdToken).toHaveBeenCalledWith('the.id.token', { nonce: NONCE });
-      expect(fetchUserinfo).toHaveBeenCalledWith('opaque-access-token', 'user-42');
+      expect(fetchUserinfo).toHaveBeenCalledWith('opaque-access-token', 'user-42', { required: true });
 
       const account = await testPrisma.oidcAccount.findUniqueOrThrow({ where: { issuer_subject: { issuer: ISSUER, subject: 'user-42' } } });
 
@@ -378,7 +378,7 @@ describe('auth routes', () => {
 
       const { data } = await login();
 
-      expect(fetchUserinfo).toHaveBeenCalled();
+      expect(fetchUserinfo).toHaveBeenCalledWith('opaque-access-token', 'user-42', { required: false });
       expect(await testPrisma.user.findUniqueOrThrow({ where: { id: data!.user_id } })).toMatchObject({ language: 'fr' });
     });
 

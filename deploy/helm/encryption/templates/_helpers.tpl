@@ -189,6 +189,8 @@ must or may set. Plain values are inline; secrets come from a Secret, never as `
   value: {{ $v.config.oidc.redirectUri | default (printf "https://%s/auth/callback" $interfaceHost) | quote }}
 - name: OIDC_ACCEPT_UNVERIFIED_EMAIL
   value: {{ $v.config.oidc.acceptUnverifiedEmail | toString | quote }}
+- name: OIDC_USERINFO_ALLOW_UNSIGNED
+  value: {{ $v.config.oidc.allowUnsignedUserinfo | toString | quote }}
 - name: OIDC_FALLBACK_TO_EMAIL_FOR_IDENTIFICATION
   value: {{ $v.config.oidc.fallbackToEmailForIdentification | toString | quote }}
 - name: OIDC_TOKEN_ENDPOINT_AUTH_METHOD

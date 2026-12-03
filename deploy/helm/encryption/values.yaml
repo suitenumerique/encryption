@@ -54,6 +54,10 @@ config:
     tokenEndpointAuthMethod: client_secret_post
     redirectUri: '' # default: https://<hosts.interface>/auth/callback
     acceptUnverifiedEmail: false
+    # Accept a userinfo answer in plain JSON. Off: the answer must be a JWT signed by the
+    # provider (Keycloak signs it once the client's `user.info.response.signature.alg`
+    # is set).
+    allowUnsignedUserinfo: false
     fallbackToEmailForIdentification: false
     # `openid` alone: the email and names are asked for in userinfo through the `claims`
     # parameter. For a provider that ignores it, grant the scopes

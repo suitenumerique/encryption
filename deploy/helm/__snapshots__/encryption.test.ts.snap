@@ -204,6 +204,8 @@ spec:
               value: "https://encryption.example.org/auth/callback"
             - name: OIDC_ACCEPT_UNVERIFIED_EMAIL
               value: "false"
+            - name: OIDC_USERINFO_ALLOW_UNSIGNED
+              value: "false"
             - name: OIDC_FALLBACK_TO_EMAIL_FOR_IDENTIFICATION
               value: "false"
             - name: OIDC_TOKEN_ENDPOINT_AUTH_METHOD

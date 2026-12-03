@@ -80,6 +80,8 @@ const envFields = z.object({
   OIDC_STEP_UP_AMR_VALUES: commaSeparatedList('mfa,otp,totp,hwk,sc,pop'),
   OIDC_STEP_UP_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
   OIDC_ACCEPT_UNVERIFIED_EMAIL: z.stringbool().default(false),
+  // A plain JSON userinfo answer is refused unless allowed: a signed one proves the provider wrote it.
+  OIDC_USERINFO_ALLOW_UNSIGNED: z.stringbool().default(false),
   OIDC_FALLBACK_TO_EMAIL_FOR_IDENTIFICATION: z.stringbool().default(false),
   // `stringbool`, not `coerce.boolean`: the latter turns the string "false" into true.
   DOCS_ENABLED: z.stringbool().default(true),

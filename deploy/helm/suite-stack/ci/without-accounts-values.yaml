@@ -26,11 +26,14 @@ bootstrap:
           - https://grist.suite.example.org/*
         webOrigins: []
       # The interface's session lasts as long as the ID token, which Keycloak gives the
-      # access token's lifespan (5 minutes in the realm).
+      # access token's lifespan (5 minutes in the realm). The service requires a signed
+      # userinfo answer, which Keycloak sends only when asked.
       - clientId: encryption
         secret: ThisIsAnExampleKeyForDevPurposeOnly
         pkce: true
         idTokenLifespanSeconds: 3600
+        attributes:
+          user.info.response.signature.alg: RS256
         redirectUris:
           - https://encryption.suite.example.org/auth/callback
         webOrigins: []

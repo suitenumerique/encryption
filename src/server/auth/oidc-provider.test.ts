@@ -1,5 +1,5 @@
 import { type CryptoKey, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   IdTokenError,
@@ -28,6 +28,7 @@ vi.mock('@encryption/src/server/env', () => ({
     OIDC_CLAIMS_FULL_NAME: ['name'],
     OIDC_STEP_UP_ENABLED: true,
     OIDC_STEP_UP_ACR_VALUES: ['eidas1-mfa', 'eidas2'],
+    OIDC_USERINFO_ALLOW_UNSIGNED: false,
   },
 }));
 
@@ -272,30 +273,68 @@ describe('verifyIdToken', () => {
 });
 
 describe('fetchUserinfo', () => {
-  it('calls userinfo with the access token and returns its claims', async () => {
-    handlers[`${ISSUER}/userinfo`] = () => json({ sub: 'user-42', email: 'u@example.org' });
+  afterEach(() => {
+    env.OIDC_USERINFO_ALLOW_UNSIGNED = false;
+  });
 
-    expect(await fetchUserinfo('opaque-access-token', 'user-42')).toEqual({ sub: 'user-42', email: 'u@example.org' });
+  it('calls userinfo with the access token and verifies the signed answer', async () => {
+    handlers[`${ISSUER}/userinfo`] = async () => jwtResponse(await sign({ sub: 'user-42', email: 'pc@example.org' }), 'application/jwt');
+
+    expect(await fetchUserinfo('opaque-access-token', 'user-42', { required: true })).toMatchObject({ email: 'pc@example.org' });
     expect(new Headers(calls.find((call) => call.url === `${ISSUER}/userinfo`)?.init?.headers).get('authorization')).toBe(
       'Bearer opaque-access-token'
     );
   });
 
-  it('verifies a signed (application/jwt) answer', async () => {
-    handlers[`${ISSUER}/userinfo`] = async () => jwtResponse(await sign({ sub: 'user-42', email: 'pc@example.org' }), 'application/jwt');
+  it('accepts a signed answer without iss and aud, as LaSuite Accounts sends it', async () => {
+    const token = await new SignJWT({ sub: 'user-42', email: 'a@example.org' })
+      .setProtectedHeader({ alg: 'ES256', kid: 'provider-key' })
+      .sign(providerKey);
+    handlers[`${ISSUER}/userinfo`] = () => jwtResponse(token, 'application/jwt');
 
-    expect(await fetchUserinfo('t', 'user-42')).toMatchObject({ email: 'pc@example.org' });
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toMatchObject({ email: 'a@example.org' });
+  });
+
+  it('reads the media type exactly: parameters ignored, another jwt type not taken as a signed answer', async () => {
+    const token = await sign({ sub: 'user-42', email: 'a@example.org' });
+
+    handlers[`${ISSUER}/userinfo`] = () => jwtResponse(token, 'Application/JWT; charset=utf-8');
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toMatchObject({ email: 'a@example.org' });
+
+    handlers[`${ISSUER}/userinfo`] = () => jwtResponse(token, 'application/token-introspection+jwt');
+    await expect(fetchUserinfo('t', 'user-42', { required: true })).rejects.toBeInstanceOf(OidcLoginError);
+  });
+
+  it('drops a signed answer from another issuer or for another client', async () => {
+    handlers[`${ISSUER}/userinfo`] = async () =>
+      jwtResponse(await sign({ sub: 'user-42', email: 'x@example.org' }, { issuer: 'https://evil.example' }), 'application/jwt');
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({});
+
+    handlers[`${ISSUER}/userinfo`] = async () =>
+      jwtResponse(await sign({ sub: 'user-42', email: 'x@example.org' }, { audience: 'docs' }), 'application/jwt');
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({});
+  });
+
+  it('fails the login on an unsigned answer, unless allowed', async () => {
+    handlers[`${ISSUER}/userinfo`] = () => json({ sub: 'user-42', email: 'u@example.org' });
+    await expect(fetchUserinfo('t', 'user-42', { required: true })).rejects.toBeInstanceOf(OidcLoginError);
+    // Asked only for an optional claim (the locale): the answer is dropped, the login goes on.
+    expect(await fetchUserinfo('t', 'user-42', { required: false })).toEqual({});
+
+    env.OIDC_USERINFO_ALLOW_UNSIGNED = true;
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({ sub: 'user-42', email: 'u@example.org' });
   });
 
   it('drops an answer about another subject, a forged one, and any failure', async () => {
+    env.OIDC_USERINFO_ALLOW_UNSIGNED = true;
     handlers[`${ISSUER}/userinfo`] = () => json({ sub: 'someone-else', email: 'x@example.org' });
-    expect(await fetchUserinfo('t', 'user-42')).toEqual({});
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({});
 
     handlers[`${ISSUER}/userinfo`] = async () =>
       jwtResponse(await sign({ sub: 'user-42', email: 'x@example.org' }, { key: foreignKey }), 'application/jwt');
-    expect(await fetchUserinfo('t', 'user-42')).toEqual({});
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({});
 
     handlers[`${ISSUER}/userinfo`] = () => json({}, 500);
-    expect(await fetchUserinfo('t', 'user-42')).toEqual({});
+    expect(await fetchUserinfo('t', 'user-42', { required: true })).toEqual({});
   });
 });

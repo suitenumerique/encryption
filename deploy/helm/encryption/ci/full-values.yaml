@@ -17,6 +17,7 @@ config:
     clientId: encryption
     clientSecret: oidc-client-secret
     acceptUnverifiedEmail: false
+    allowUnsignedUserinfo: false
     fallbackToEmailForIdentification: false
   mailer:
     smtpHost: smtp.example.org

@@ -792,8 +792,9 @@ describe('the stack chart', () => {
       secret: 'ThisIsAnExampleKeyForDevPurposeOnly',
       webOrigins: [],
       // Keycloak gives ID tokens the access token's lifespan, 5 minutes in the realm:
-      // the interface's session would end every few minutes.
-      attributes: { 'pkce.code.challenge.method': 'S256', 'access.token.lifespan': '3600' },
+      // the interface's session would end every few minutes. Userinfo is signed, as the
+      // service requires.
+      attributes: { 'pkce.code.challenge.method': 'S256', 'access.token.lifespan': '3600', 'user.info.response.signature.alg': 'RS256' },
     });
 
     const issuer = 'https://auth.suite.example.org/realms/suite';
@@ -1061,6 +1062,13 @@ describe('the stack chart', () => {
         [WITHOUT_ACCOUNTS_VALUES]
       )
     ).toMatch(/clients\[encryption\]\.idTokenLifespanSeconds is required/);
+    expect(
+      renderError(
+        [],
+        direct('encryption', (client) => delete client.attributes),
+        [WITHOUT_ACCOUNTS_VALUES]
+      )
+    ).toMatch(/clients\[encryption\]\.attributes must set user\.info\.response\.signature\.alg to RS256/);
     expect(
       renderError(
         [],

@@ -215,6 +215,9 @@
             "acceptUnverifiedEmail": {
               "type": "boolean"
             },
+            "allowUnsignedUserinfo": {
+              "type": "boolean"
+            },
             "fallbackToEmailForIdentification": {
               "type": "boolean"
             },

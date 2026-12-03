@@ -288,14 +288,16 @@ export async function verifyIdToken(idToken: string, options: { nonce?: string }
 
 /**
  * The userinfo endpoint, where the email and name are requested (see
- * buildClaimsParameter). A provider may sign the answer (`application/jwt`,
- * OIDC Core 5.3.2): it is then verified against the
- * provider's keys. An ENCRYPTED answer (a JWE) would need a private key of ours
- * registered with the provider, which this deployment does not have, and fails
- * like any other error. Any failure resolves to no claims: the caller decides
- * whether what it has is enough.
+ * buildClaimsParameter). The answer must be signed (`application/jwt`, OIDC Core
+ * 5.3.2) and is verified against the provider's keys; a plain JSON answer is
+ * dropped unless OIDC_USERINFO_ALLOW_UNSIGNED is set, and fails the login when the
+ * caller needs it (`required`: the ID token lacks a required claim). OIDC requires `iss` and
+ * `aud` in a signed answer, but LaSuite Accounts sends neither: each is checked
+ * when present. An ENCRYPTED answer (a JWE) would need a private key of ours
+ * registered with the provider, which this deployment does not have. Any other
+ * failure resolves to no claims: the caller decides whether what it has is enough.
  */
-export async function fetchUserinfo(accessToken: string, expectedSub: string): Promise<Record<string, unknown>> {
+export async function fetchUserinfo(accessToken: string, expectedSub: string, { required }: { required: boolean }): Promise<Record<string, unknown>> {
   try {
     const { userinfo_endpoint } = await discoverProvider();
     if (!userinfo_endpoint) return {};
@@ -306,16 +308,31 @@ export async function fetchUserinfo(accessToken: string, expectedSub: string): P
     });
     if (!response.ok) return {};
 
-    const claims = (response.headers.get('content-type') ?? '').includes('jwt')
-      ? ((await jwtVerify(await response.text(), await getJWKS(), { issuer: env.OIDC_ISSUER, algorithms: SIGNATURE_ALGORITHMS })).payload as Record<
-          string,
-          unknown
-        >)
-      : ((await response.json()) as Record<string, unknown>);
+    let claims: Record<string, unknown>;
+    const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+
+    // OIDC Core 5.3.2: a signed answer is `application/jwt`, nothing else.
+    if (mediaType === 'application/jwt') {
+      const { payload } = await jwtVerify(await response.text(), await getJWKS(), { algorithms: SIGNATURE_ALGORITHMS });
+      const audiences = typeof payload.aud === 'string' ? [payload.aud] : payload.aud;
+
+      if (payload.iss !== undefined && payload.iss !== env.OIDC_ISSUER) return {};
+      if (audiences !== undefined && !audiences.includes(env.OIDC_CLIENT_ID)) return {};
+
+      claims = payload as Record<string, unknown>;
+    } else if (env.OIDC_USERINFO_ALLOW_UNSIGNED) {
+      claims = (await response.json()) as Record<string, unknown>;
+    } else if (!required) {
+      return {};
+    } else {
+      throw new OidcLoginError('userinfo answered unsigned JSON: have the provider sign it, or set OIDC_USERINFO_ALLOW_UNSIGNED=true');
+    }
 
     // OIDC Core 5.3.2: a userinfo answer for another subject must not be used.
     return claims.sub === expectedSub ? claims : {};
-  } catch {
+  } catch (err) {
+    if (err instanceof OidcLoginError) throw err;
+
     return {};
   }
 }

@@ -59,6 +59,9 @@ allowed). Accounts itself always signs in at Keycloak.
 {{- if and (not $viaAccounts) (not .idTokenLifespanSeconds) }}
 {{- fail (printf "bootstrap.keycloak.clients[%s].idTokenLifespanSeconds is required: the interface's session lasts as long as the ID token, and the realm's default is 5 minutes" .clientId) }}
 {{- end }}
+{{- if and (not $viaAccounts) (not $e.config.oidc.allowUnsignedUserinfo) (ne (toString (get (.attributes | default dict) "user.info.response.signature.alg")) "RS256") }}
+{{- fail (printf "bootstrap.keycloak.clients[%s].attributes must set user.info.response.signature.alg to RS256: the encryption service requires a signed userinfo answer (encryption.config.oidc.allowUnsignedUserinfo)" .clientId) }}
+{{- end }}
 {{- if not (has $callback .redirectUris) }}
 {{- fail (printf "%s[%s].redirectUris must contain %q, the interface's callback" $registry .clientId $callback) }}
 {{- end }}

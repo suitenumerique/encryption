@@ -238,7 +238,7 @@ export async function authRoute(app: FastifyInstance): Promise<void> {
 
         // The locale too, though optional: the provider's choice beats the interface's.
         if (isIncomplete(identity) || identity.locale === null) {
-          identity = pickIdentity([idClaims, await fetchUserinfo(tokens.accessToken, idClaims.sub)]);
+          identity = pickIdentity([idClaims, await fetchUserinfo(tokens.accessToken, idClaims.sub, { required: isIncomplete(identity) })]);
         }
       } catch (err) {
         if (!(err instanceof OidcLoginError) && !(err instanceof IdTokenError)) throw err;
