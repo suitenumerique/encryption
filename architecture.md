@@ -258,8 +258,11 @@ sequenceDiagram
     Note over A,PB: 1. Alice activates encryption (7.1)
     A->>PA: enable encryption
     PA->>UI: open the interface over the page
-    UI->>IDP: sign in (OIDC)
-    IDP-->>UI: access token
+    UI->>ES: sign in, through a sign-in tab (state, nonce, PKCE)
+    ES->>IDP: authorization code flow (confidential client)
+    IDP-->>ES: code exchanged for the ID token and an access token
+    Note over ES: verify the ID token (signature, issuer, audience, nonce)<br/>read the email and names from userinfo, same sub<br/>the access token stays on the server
+    ES-->>UI: ID token, the Bearer of every later call
     UI->>VA: prepare the vault (privileged)
     Note over VA: generate the identity key (Ed25519), the encryption key v1 (X-Wing),<br/>the vault root key VRK and the recovery phrase R<br/>derive the KEK and the auth key from R, wrap the VRK with the KEK<br/>encrypt the vault items with the VRK<br/>sign the key binding, the auth key and the manifest with the identity key
     VA-->>UI: recovery phrase R (shown once)
@@ -267,7 +270,7 @@ sequenceDiagram
     A->>UI: the kit is saved
     UI->>VA: keep the vault on this device
     Note over VA: a new device key (AES-256-GCM, non-extractable)<br/>wraps the VRK in IndexedDB
-    UI->>ES: register/init: public keys + key binding (token)
+    UI->>ES: register/init: public keys + key binding (ID token)
     Note over ES: verify the binding<br/>encapsulate a fresh secret to the encryption key
     ES-->>UI: challenge
     UI->>VA: answer the challenge
@@ -646,7 +649,7 @@ Secrets that are not keys:
 
 | Secret                 | Purpose                                                        | Form and lifetime                                                                                                                                                           | Stored                                                          |
 | ---------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| OIDC tokens            | Log the user in to the encryption server                       | Issued by the deployment's identity provider, lifetimes set there                                                                                                           | Interface iframe's `localStorage`                               |
+| ID token               | Log the user in to the encryption server                       | Issued by the deployment's identity provider, about an hour; the access token never leaves the server ([2.1](#s2-1))                                                        | Interface iframe's `localStorage`                               |
 | Per-request proof      | Authenticates a request by the identity key ([6.4](#s6-4))     | Signed token covering method, path and a SHA-256 of the body, valid at most 120 seconds                                                                                     | Not stored                                                      |
 | Unlock challenge       | Fresh value the auth key signs ([7.2](#s7-2))                  | 32 random bytes from the server's generator, valid 120 seconds, consumed on success                                                                                         | Server database until used or expired                           |
 | Registration challenge | Proves possession of both private keys ([5.5](#s5-5))          | X-Wing encapsulation to the key being registered, valid 120 seconds; the server keeps only a MAC of the challenge id, keyed by a labelled subkey of the encapsulated secret | Server database until used or expired                           |
