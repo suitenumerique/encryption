@@ -227,6 +227,8 @@ What the service expects from its environment and does not defend against itself
 
 In short, **confidentiality is designed to resist quantum computers, authenticity is not yet**: every path to a document key goes either through ML-KEM-768 or through 256-bit symmetric keys, so content recorded today stays protected against a future quantum computer as long as ML-KEM-768 holds. It is a recent standard that could still fall to new cryptanalysis; the hybrid construction is the safety net, since the content would then remain as protected as with X25519 alone, which is secure against classical attackers only. Signatures (identity, directory, vault integrity) are classical Ed25519.
 
+**The target is 128 bits of classical security, and post-quantum confidentiality at NIST category 3.** The weakest classical links (X25519, Ed25519, 128-bit fingerprints) set that level, and every other mechanism meets or exceeds it. Symmetric keys are 256 bits anyway: it costs nothing and leaves margin against Grover's algorithm. A 256-bit target is not pursued: it would need ML-KEM-1024 with X448 and Ed448, while X-Wing is defined with ML-KEM-768 and X25519 only and libsodium offers neither X448 nor Ed448, so it would mean leaving both the standard combiner and the library for a gain the threat does not call for.
+
 <a id="s1-6"></a>
 
 ### 1.6 The whole flow, step by step
