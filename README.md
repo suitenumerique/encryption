@@ -173,6 +173,16 @@ helm install encryption oci://registry-1.docker.io/lasuite/encryption-chart:1.4.
 
 Its values are schema-checked, so a typo or a missing required value fails the install rather than the pod. `npm run test:helm` renders it and checks it against the Kubernetes API schemas and against the server's own environment contract; `deploy/helm/smoke-k3d.sh` installs it for real in a local k3d cluster. Examples for helmfile and Argo CD live in [`deploy/helmfile`](deploy/helmfile) and [`deploy/argocd`](deploy/argocd). See [the chart README](deploy/helm/encryption/README.md).
 
+### TLS certificates
+
+The vault's origin is what every product trusts with its keys, so its certificate must not be shared with anything else:
+
+- give the service its own certificate, naming only its two hosts (the interface and `data.` vault host), never a wildcard shared with the products. A wildcard covers every name one label under its domain (`*.example.org` covers `data.example.org`, not `data.encryption.example.org`), and whoever obtains its private key from any server holding it, a product's included, can impersonate the vault to anyone whose traffic they can redirect (a network they control, DNS); HSTS does not stop that, the certificate being valid;
+- use key types and sizes from ANSSI's guidelines (ECDSA P-256 or RSA 3072 and up);
+- publish a CAA record for the domain, naming only the certificate authority in use.
+
+HSTS is sent by the service itself.
+
 ### Environment
 
 Every variable is listed in [`.env.model`](.env.model) with a production-shaped value; the server refuses to start and prints the offending names when one is missing or malformed. The ones that shape the deployment:
